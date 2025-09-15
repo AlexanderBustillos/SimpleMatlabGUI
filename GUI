@@ -1,0 +1,100 @@
+classdef ECG_GUI < matlab.apps.AppBase
+
+    % Properties that correspond to app components
+    properties (Access = public)
+        UIFigure        matlab.ui.Figure
+        LoadButton      matlab.ui.control.Button
+        UIAxes          matlab.ui.control.UIAxes
+        HRTextAreaLabel matlab.ui.control.Label
+        HRTextArea      matlab.ui.control.TextArea
+    end
+
+    methods (Access = private)
+
+        % Button pushed function: LoadButton
+        function LoadButtonPushed(app, event)
+            [file, path] = uigetfile('*.mat', 'Select ECG Data File');
+            if isequal(file,0)
+                return; % user canceled
+            end
+            data = load(fullfile(path, file));
+            ecg_signal = data.ecg_signal;
+            fs = 360; % Hz
+
+            % --- Filtering ---
+            [b, a] = butter(2, [5 15]/(fs/2), 'bandpass');
+            filt_ecg = filtfilt(b, a, ecg_signal);
+
+            % --- Derivative & Squaring ---
+            diff_ecg = diff(filt_ecg);
+            sq_ecg = diff_ecg.^2;
+
+            % --- Moving window integration ---
+            win_size = round(0.150 * fs);
+            int_ecg = conv(sq_ecg, ones(1, win_size)/win_size, 'same');
+
+            % --- QRS Detection ---
+            [~, locs_R] = findpeaks(int_ecg, ...
+                'MinPeakHeight', mean(int_ecg), ...
+                'MinPeakDistance', round(0.6*fs));
+
+            % --- Heart Rate Calculation ---
+            RR_intervals = diff(locs_R) / fs;
+            HR = 60 ./ RR_intervals;
+            avg_HR = mean(HR);
+
+            % --- Display ---
+            plot(app.UIAxes, ecg_signal)
+            hold(app.UIAxes, 'on')
+            plot(app.UIAxes, locs_R, ecg_signal(locs_R), 'ro')
+            hold(app.UIAxes, 'off')
+            title(app.UIAxes, 'ECG with R-Peaks')
+
+            app.HRTextArea.Value = {sprintf('Average HR: %.2f bpm', avg_HR)};
+        end
+    end
+
+    % Component initialization
+    methods (Access = private)
+
+        % Create UIFigure and components
+        function createComponents(app)
+
+            % Create UIFigure
+            app.UIFigure = uifigure('Visible', 'off');
+            app.UIFigure.Position = [100 100 600 400];
+            app.UIFigure.Name = 'ECG GUI';
+
+            % Create LoadButton
+            app.LoadButton = uibutton(app.UIFigure, 'push');
+            app.LoadButton.ButtonPushedFcn = createCallbackFcn(app, @LoadButtonPushed, true);
+            app.LoadButton.Position = [50 350 100 30];
+            app.LoadButton.Text = 'Load ECG';
+
+            % Create UIAxes
+            app.UIAxes = uiaxes(app.UIFigure);
+            app.UIAxes.Position = [50 50 500 250];
+
+            % Create HRTextAreaLabel
+            app.HRTextAreaLabel = uilabel(app.UIFigure);
+            app.HRTextAreaLabel.HorizontalAlignment = 'right';
+            app.HRTextAreaLabel.Position = [400 350 80 30];
+            app.HRTextAreaLabel.Text = 'Heart Rate:';
+
+            % Create HRTextArea
+            app.HRTextArea = uitextarea(app.UIFigure);
+            app.HRTextArea.Position = [480 340 100 40];
+
+            % Show the UIFigure
+            app.UIFigure.Visible = 'on';
+        end
+    end
+
+    methods (Access = public)
+
+        % Construct app
+        function app = ECG_GUI
+            createComponents(app)
+        end
+    end
+end
